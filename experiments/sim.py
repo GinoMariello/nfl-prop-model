@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import zoo
 
 N = 1500
+POOL_CARRY_SHARE = 0.94  # measured: carries by QB/RB/WR/TE in the pool / team carries, 2025 wk10-18
 DRIVES = 11
 HL = 6.0
 SHARED = dict(pace_g=0.0, pace_t=0.0, poss=0.0, pass_eff=0.0, rush_eff=0.0, rho=0.0, pr_shift=0.0)  # game-level factors; fitted by experiments/calibrate_sim.py
@@ -127,7 +128,7 @@ def sim_game(rng, teams, spec, tp, pl, implied):
         cs = P.cshare.fillna(0).values
         as_ = P.ashare.fillna(0).values
         ts = ts / max(ts.sum() / 0.97, 1) if ts.sum() > 0.97 else ts
-        cs = cs / max(cs.sum() / 0.97, 1) if cs.sum() > 0.97 else cs
+        cs = cs / cs.sum() * POOL_CARRY_SHARE if cs.sum() > 0 else cs  # pool players take ~94% of team carries; shares summed to ~92% and leaked carries
         tg = _multi(rng, npass[t], ts)
         ca = _multi(rng, nrun[t], cs)
         comp = rng.binomial(tg.astype(int), np.clip(P.catch.fillna(0.6).values, 0.2, 0.9)[:, None])
