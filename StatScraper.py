@@ -221,9 +221,61 @@ def query_sqlite(sql: str, db_path: str = "data/nfl_stats.db", params: Optional[
         conn.close()
 
 
+def _retry(fn, *args, tries: int = 4, **kwargs):
+    """Call fn, retrying on network errors -- GitHub release downloads intermittently fail (e.g. HTTP 618 jwt:expired)."""
+    import time, urllib.error
+    for attempt in range(tries):
+        try:
+            return fn(*args, **kwargs)
+        except urllib.error.URLError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(2 ** attempt)
+
+
+_SCHEDULES_URL = "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv"
+
 try:
     import nfl_data_py as nfl
     _HAS_NFL_DATA_PY = True
+
+    def _import_schedules(years):
+        # nfl_data_py 0.3.3 reads schedules from habitatring.com/games.csv, which now returns 404;
+        # read the same data from the nflverse release instead.
+        games = _retry(pd.read_csv, _SCHEDULES_URL)
+        return games[games["season"].isin(list(years))].reset_index(drop=True)
+
+    _orig_import_injuries = nfl.import_injuries
+
+    def _import_injuries(years):
+        # Newer nflverse injury data can carry several rows per player-week; keep the latest so the
+        # (player_id, season, week) unique index in save_to_sqlite() holds.
+        out = _retry(_orig_import_injuries, years)
+        return out.drop_duplicates(["gsis_id", "season", "week"], keep="last")
+
+    _orig_import_weekly_rosters = nfl.import_weekly_rosters
+
+    def _import_weekly_rosters(years):
+        # import_weekly_rosters() also reads the dead habitatring.com schedule URL internally;
+        # redirect that one URL for the duration of the call.
+        real_read_csv = pd.read_csv
+        pd.read_csv = lambda path, *a, **k: real_read_csv(
+            _SCHEDULES_URL if "habitatring.com/games.csv" in str(path) else path, *a, **k)
+        try:
+            return _retry(_orig_import_weekly_rosters, years)
+        finally:
+            pd.read_csv = real_read_csv
+
+    nfl.import_schedules = _import_schedules
+    nfl.import_weekly_rosters = _import_weekly_rosters
+
+    def _with_retry(fn):
+        return lambda *a, **k: _retry(fn, *a, **k)
+
+    for _name in ("import_weekly_pfr", "import_players", "import_ids", "import_pbp_data", "import_team_desc"):
+        if hasattr(nfl, _name):
+            setattr(nfl, _name, _with_retry(getattr(nfl, _name)))
+    nfl.import_injuries = _import_injuries
 except ImportError:
     _HAS_NFL_DATA_PY = False
 
@@ -290,7 +342,7 @@ def get_player_weekly_stats_nflverse(
     """
     years = years if years is not None else default_recent_seasons()
 
-    frames = [pd.read_parquet(_STATS_PLAYER_WEEK_URL.format(year)) for year in years]
+    frames = [_retry(pd.read_parquet, _STATS_PLAYER_WEEK_URL.format(year)) for year in years]
     df = pd.concat(frames, ignore_index=True)
 
     # Drop team-level aggregate rows (e.g. total team penalties for the game)
