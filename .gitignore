@@ -26,3 +26,4 @@ experiments/model_alt_out.csv
 
 # Built dashboard bundle
 /site/index.html
+catboost_info/

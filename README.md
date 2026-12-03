@@ -32,6 +32,9 @@ pip install pandas numpy pyarrow scikit-learn fastparquet appdirs torch transfor
 pip install --no-deps nfl_data_py   # its metadata pins an old pandas; see requirements.txt
 ```
 
+On Windows, keep the virtual environment outside OneDrive (for example `python -m venv %USERPROFILE%
+flvenv`): Application Control can block pandas' compiled DLLs inside a synced folder.
+
 Live odds need a key from The Odds API in the `ODDS_API_KEY` environment variable.
 
 ```bash
