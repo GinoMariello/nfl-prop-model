@@ -37,7 +37,8 @@ def demo():
         read_csv, read_parquet = pd.read_csv, pd.read_parquet
 
         def local_schedule(url, *args, **kwargs):
-            assert url == "http://www.habitatring.com/games.csv"
+            # nfl_data_py 0.3.3 reads habitatring.com, which now 404s; StatScraper redirects schedules to nflverse.
+            assert url == "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv"
             return read_csv(schedule_path, *args, **kwargs)
 
         def local_plays(path, *args, **kwargs):
